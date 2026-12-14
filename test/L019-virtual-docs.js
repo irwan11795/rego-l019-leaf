@@ -33,3 +33,9 @@ test('dynamic dispatch and the base document beside the rules', () => {
   assert.deepEqual(bindings('data.a[k][j] = v', ['package a.b\np := 1\n'], '{"a":{"z":{"y":9}}}'),
     ['{"j":"p","k":"b","v":1}', '{"j":"y","k":"z","v":9}']);
 });
+
+test('a with mock at a rule replaces it, no real key leaks (L029-with-docs.ex45)', () => {
+  const modules = ['package generated\nq["a"] := 1\nq["b"] := 2\n'
+    + 'p[x] := y if { data.generated.q[x] = y with data.generated.q as {"a": 3, "c": 4} }\n'];
+  assert.deepEqual(bindings('data.generated.p = x', modules, '{}'), ['{"x":{"a":3,"c":4}}']);
+});

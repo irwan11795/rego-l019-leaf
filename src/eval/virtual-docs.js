@@ -50,7 +50,17 @@ function rangeKeys(node, base, ctx) {
   return keys;
 }
 
-function* walkVirtual(path, idx, node, base, env) {
+// The ground `data` paths a `with` mock currently replaces, innermost literal last. A mock replaces its
+// whole subtree: at the mock point the walk follows the mock document alone, so no key of the real extent
+// below it leaks (L029-with-docs.ex45); above the point, extent and base still merge as usual.
+const mockPaths = [];
+
+function* walkVirtual(path, idx, node, base, env, here = []) {
+  if (base !== undefined && mockPaths.some((m) => m.length === here.length
+    && m.every((key, i) => keyOf(key) === keyOf(here[i])))) {
+    yield* walkWithStep(base, path, idx, env, baseStep);
+    return;
+  }
   if (idx === path.length && node !== undefined) {
     const doc = base !== undefined && node.rules === null
       ? mergeDocs(base, node, env.ctx) : nodeDocument(node, env.ctx);
@@ -71,14 +81,14 @@ function* walkVirtual(path, idx, node, base, env) {
     for (const key of rangeKeys(node, base, env.ctx)) {
       const child = node.children.get(writtenKey(key));
       const baseChild = base !== undefined ? baseStep(base, key) : undefined;
-      yield* walkVirtual(path, idx + 1, child, baseChild, env.bind(seg.name, key));
+      yield* walkVirtual(path, idx + 1, child, baseChild, env.bind(seg.name, key), [...here, key]);
     }
     return;
   }
   for (const [key, e] of evaluate(seg, env)) {
     const child = node.children.get(writtenKey(key));
     const baseChild = base !== undefined ? baseStep(base, key) : undefined;
-    yield* walkVirtual(path, idx + 1, child, baseChild, e);
+    yield* walkVirtual(path, idx + 1, child, baseChild, e, [...here, key]);
   }
 }
 
@@ -88,4 +98,20 @@ intercept('node', 'Ref', (ref, env, next) => {
   const open = ref.head.kind === 'Var' && ref.head.name === 'data' && !env.isBound('data')
     && ref.path.some((seg) => seg.kind === 'Var' && !env.isBound(seg.name));
   return open ? walkVirtual(ref.path, 0, env.ctx.program.tree, env.ctx.data, env) : next();
+});
+
+intercept('literal', 'With', (literal, env, next) => {
+  const paths = literal.with
+    .filter((mod) => mod.target.head.name === 'data'
+      && mod.target.path.every((seg) => seg.kind === 'Scalar'))
+    .map((mod) => mod.target.path.map((seg) => seg.value));
+  if (paths.length === 0) return next();
+  return (function* mocked() {
+    mockPaths.push(...paths);
+    try {
+      yield* next();
+    } finally {
+      mockPaths.length -= paths.length;
+    }
+  }());
 });

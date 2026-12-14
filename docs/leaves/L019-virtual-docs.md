@@ -10,3 +10,6 @@ the same path: every key of either document binds the variable, the virtual docu
 where both hold the key, and the rest of the ref walks on from the child node and the base child together.
 A bound segment is dynamic dispatch: it names the child node by its value, exactly as a written segment
 does.
+
+A `with` mock on a `data` path replaces that subtree whole: at the mock point the walk follows the mock
+document alone, so no key of the real extent below it leaks past the mock.
